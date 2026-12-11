@@ -562,3 +562,60 @@ Phases 2 and 3 only depend on Phase 1, so two people can build them at the same 
 | Hosted env limits differ from local | Each deployment has its own target file; tests skip, not fail, when a limit isn't published |
 | Rate-limit/flood runs against shared infra | Opt-in markers; the suite refuses `-m flood` unless `LT_ALLOW_DESTRUCTIVE=true` |
 | Secrets leaking into logs | Keys only in the handoff or `.env.local` (both git-ignored); the handoff is mounted read-only in the runner; the client redacts `api_key` from failure output |
+
+---
+
+## 8. Production troubleshooting: intermittent 500s while CI is green
+
+**Scenario.** A production alert fires: users get intermittent HTTP 500 errors, but CI is green.
+
+### Step 1: Contain first, diagnose second
+
+Stop the damage before looking for the cause. Find where the errors cluster: **region, cluster, node, pod or version**. For LibreTranslate, also check **endpoint, API key and request shape**. If most 500s come from one place (say Canada and not the US), act on that place:
+
+| Errors cluster in… | Contain by… |
+|---|---|
+| One region or cluster | Failing traffic over to a healthy region |
+| One node or pod | Draining it (cordon + evict) |
+| One version | Rolling back |
+| One client or API key | Throttling that key and contacting the client (see step 4) |
+
+### Step 2: Ask what changed
+
+- A **deploy** (image, dependencies)
+- A **config change** (limits, `LT_*` variables, proxy timeouts)
+- A **feature flag**
+- **New pods** from the autoscaler: cold workers, fresh model loads, more Redis connections
+- A **model update** (`LT_UPDATE_MODELS`)
+
+### Step 3: Read the signals, in this order
+
+| # | Signal | What to look for | LibreTranslate specifics |
+|---|---|---|---|
+| 1 | **Load balancer / ingress logs** | The status split. **500** = the app failed; **502 / 504** = the proxy gave up waiting | The image's gunicorn timeout is 2,400 s, longer than most proxy timeouts. A slow translation usually shows up as a 504 at the proxy, not a 500 |
+| 2 | **Kubernetes events** | Restarts, `OOMKilled`, failed probes, evictions | Every worker loads every model. Memory grows with workers × language pairs (one process with en↔fr alone measured about 410 MB) |
+| 3 | **Pod logs** | Timeouts, tracebacks, "Cannot translate text" | gunicorn recycles each worker after 250 requests (`--max-requests 250`). Errors that bunch around recycles point at worker start-up or model loading |
+| 4 | **CPU and memory** | Saturation, memory climbing until a kill | See 2: memory is the usual limit, not CPU |
+| 5 | **Redis** | Latency spikes, connection errors, failover events | Rate-limit counters live in Redis, and limiter errors aren't swallowed. A Redis blip becomes a **500 on every rate-limited endpoint**, while `/health` (exempt) stays 200. **Health checks stay green while users fail** |
+| 6 | **API key backend** | Errors reaching the key store | Usually rules itself out: an unreachable remote key service makes keys look invalid (**403**), not 500 |
+| 7 | **App metrics** (`--metrics`, Prometheus) | 500 rate by endpoint and client | `libretranslate_http_request_duration_seconds` is labelled by `endpoint`, `status`, `request_ip` and `api_key`. It shows at once whether the 500s come from everyone or from one client |
+
+### Step 4: If the 500s follow one client, suspect the input
+
+"Intermittent" doesn't always mean infrastructure. Some request shapes probably make LibreTranslate return a 500 on every attempt: a non-numeric `alternatives`, a non-string `q`, a batch with non-string items, an `api_key` sent as a list, very deeply nested JSON (code-review notes **H1, H2, H8, H9, H10**). If one client sends those now and then, it looks intermittent from the outside. Pull that client's failing request bodies from the logs (redacting keys) and replay them in staging. Phase 2 of this suite covers exactly these inputs.
+
+### Why CI is green
+
+| CI | Production |
+|---|---|
+| One replica, one worker | Many pods, many workers, autoscaling |
+| No real load, no concurrency | Bursts and concurrent requests (see **H11**: concurrent requests may slip past the rate limit) |
+| Fresh Redis, always up | Shared Redis with latency, failovers and connection limits |
+| Workers never recycle | Workers restart every 250 requests and reload models |
+| Inputs the suite chose | Whatever clients send, including the shapes in step 4 |
+| No load balancer timeouts in the path | Proxy and load balancer timeouts shorter than gunicorn's |
+
+### Step 5: Reproduce safely
+
+- **In staging (preferred):** run production-like load with the same replica count, a real proxy in front, and Redis shared between pods. Replay a sample of real request shapes. Phase 4's concurrency case (R4-11) is a starting point for the load.
+- **In production (only if staging can't reproduce it):** send **tagged test requests**, using a dedicated API key and a marker header so they can be filtered out of dashboards and billing. Do it in a quiet window, at a low rate, and stop at the first sign of harm.
