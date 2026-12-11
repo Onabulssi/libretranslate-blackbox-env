@@ -1,7 +1,7 @@
 # Target: the LibreTranslate test environment, reached from this machine.
 #
 # Written from the operator's published service description
-# (LibreTranslate/blackbox_env/README.md, "Published service description"),
+# (the repository's top-level README.md, "Published service description"),
 # never from the server's code or configuration. When the description changes,
 # change this file; if the server disagrees with it, the suite should fail.
 name = "local"

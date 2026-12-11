@@ -17,13 +17,13 @@ That's all. See [PLAN.md §4](PLAN.md) for where expected results may come from.
 
 ## Run against the local test environment
 
-The environment is run by the operator side, in `LibreTranslate/blackbox_env`
-(see its README). Once it's up and has written its `handoff/` folder:
+The environment is run by the operator side, at the root of this repository
+(see the top-level README). Once it's up and has written its `handoff/` folder:
 
 From a container that can reach only the HTTPS proxy (the reference run):
 
 ```powershell
-.\runner\run.ps1 -Handoff ..\LibreTranslate\blackbox_env\handoff
+.\runner\run.ps1 -Handoff ..\handoff
 ```
 
 From this machine:
@@ -32,13 +32,13 @@ From this machine:
 python -m venv .venv; .\.venv\Scripts\python -m pip install -r requirements.txt
 ```
 ```powershell
-$env:LT_ENV_FILE = "..\LibreTranslate\blackbox_env\handoff\handoff.env"; .\.venv\Scripts\python -m pytest
+$env:LT_ENV_FILE = "..\handoff\handoff.env"; .\.venv\Scripts\python -m pytest
 ```
 
 Opt-in groups (they deliberately trip limits; only with the operator's agreement):
 
 ```powershell
-.\runner\run.ps1 -Handoff ..\LibreTranslate\blackbox_env\handoff -- -m ratelimit
+.\runner\run.ps1 -Handoff ..\handoff -- -m ratelimit
 ```
 
 ## Run against another environment

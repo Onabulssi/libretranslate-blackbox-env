@@ -1,5 +1,5 @@
 # LibreTranslate test environment: the system under test for the black-box suite in the
-# separate libretranslate-blackbox-tests repository. See README.md in this folder.
+# blackbox-tests/ folder. See README.md in this folder.
 #
 #   lt-open   https://localhost:8443  (https://open.lt.test:8443 on the lt-edge network)
 #   lt-keys   https://localhost:8444  (https://keys.lt.test:8444)

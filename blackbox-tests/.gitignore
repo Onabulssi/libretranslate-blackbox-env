@@ -5,3 +5,6 @@ reports/
 __pycache__/
 .pytest_cache/
 .idea/
+
+# Template with no secrets; the root .gitignore ignores .env.*
+!.env.example

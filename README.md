@@ -1,8 +1,11 @@
 # LibreTranslate test environment (operator side)
 
-This folder runs the **system under test** for the black-box suite, which lives in a
-separate repository (`libretranslate-blackbox-tests`). The suite never reads this folder,
-the containers or the source. It gets only what a client of a hosted service would get:
+This repository has two parts:
+
+- **The root** runs the **system under test**: LibreTranslate behind an HTTPS proxy.
+- **[`blackbox-tests/`](blackbox-tests/)** is the black-box test suite. It's self-contained
+  (own dependencies and container image) and never reads the root files, the containers
+  or the LibreTranslate source. It gets only what a client of a hosted service would get:
 
 1. the published service description below (URLs and limits), and
 2. a **handoff** folder: the CA certificate and the API keys.
@@ -28,6 +31,18 @@ docker compose -f docker-compose.blackbox.yml down        # add -v to also drop 
 ```
 
 Give the tester the `handoff/` folder. It contains API keys: don't commit or share it in chat.
+
+## Run the black-box tests
+
+From `blackbox-tests/`, in a container that can reach only the HTTPS proxy:
+
+```powershell
+.\runner\run.ps1 -Handoff ..\handoff
+```
+
+See [`blackbox-tests/README.md`](blackbox-tests/README.md) for host runs and other targets.
+`blackbox-tests/.github/workflows/blackbox.yml` is a CI workflow written for when the
+suite had its own repository. GitHub doesn't run it from this folder.
 
 ## Published service description
 

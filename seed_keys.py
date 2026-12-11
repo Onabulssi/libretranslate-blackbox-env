@@ -67,7 +67,7 @@ def main() -> None:
 
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
     lines = [
-        f"# Handoff from LibreTranslate/blackbox_env, generated {stamp}.",
+        f"# Handoff from libretranslate-blackbox-env, generated {stamp}.",
         "# Contains API keys: do not commit. Relative paths are relative to this file.",
         f"LT_CA_BUNDLE={CA_PATH.name}",
         *(f"{name}={key}" for name, key in new.items()),
