@@ -1,0 +1,24 @@
+# Template for a hosted environment (staging, QA). Copy to <name>.toml and fill in
+# from that environment's published documentation. Run with LT_TARGET=<name>.
+# Keys and, if needed, a CA bundle come from LT_ENV_FILE / environment variables.
+name = "example-hosted"
+
+[urls]
+open = "https://translate.staging.example.com"
+# keys = "https://translate-keys.staging.example.com"   # if keys are enforced on a separate host
+
+[languages]
+source = "en"
+target = "fr"
+
+[limits]
+# char_limit = 5000
+# batch_limit = 50
+# alternatives_limit = 3
+
+# [keys_instance]
+# key_required = true
+# keyless_requests_per_minute = 30
+
+# [api_keys.standard]
+# requests_per_minute = 600

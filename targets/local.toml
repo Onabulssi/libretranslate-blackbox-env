@@ -1,0 +1,43 @@
+# Target: the LibreTranslate test environment, reached from this machine.
+#
+# Written from the operator's published service description
+# (LibreTranslate/blackbox_env/README.md, "Published service description"),
+# never from the server's code or configuration. When the description changes,
+# change this file; if the server disagrees with it, the suite should fail.
+name = "local"
+
+[urls]
+open = "https://localhost:8443"     # no API keys
+keys = "https://localhost:8444"     # API keys required
+flood = "https://localhost:8445"    # throwaway, IP ban after violations
+
+[languages]
+source = "en"
+target = "fr"
+
+# Limits on every instance. Leave a value out if it isn't published: tests that
+# need it skip instead of guessing.
+[limits]
+char_limit = 500          # max characters per text
+batch_limit = 5           # max texts per batch
+alternatives_limit = 3    # max alternatives per text
+
+[keys_instance]
+key_required = true
+allowed_origin = "https://allowed.example"   # keyless requests allowed from this Origin
+keyless_requests_per_minute = 10             # per client IP
+
+[flood_instance]
+requests_per_minute = 2
+ban_after_violations = 2
+
+# Published limits of the keys handed over in handoff.env
+[api_keys.standard]
+requests_per_minute = 120
+
+[api_keys.low_rpm]
+requests_per_minute = 5
+
+[api_keys.char50]
+requests_per_minute = 120
+char_limit = 50

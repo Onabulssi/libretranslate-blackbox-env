@@ -1,0 +1,9 @@
+# Same environment as local.toml, reached from a container on the lt-edge Docker
+# network (runner/run.ps1). Only the URLs differ.
+name = "local-docker"
+extends = "local"
+
+[urls]
+open = "https://open.lt.test:8443"
+keys = "https://keys.lt.test:8444"
+flood = "https://flood.lt.test:8445"
