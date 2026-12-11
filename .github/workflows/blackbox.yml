@@ -1,10 +1,10 @@
-# Run the black-box suite against a fresh copy of the LibreTranslate test environment.
+# Run the black-box suite (blackbox-tests/) against a fresh copy of the test environment
+# defined at the top of this repository.
 #
-# Operator side: the public env repo (Onabulssi/libretranslate-blackbox-env) is checked
-# out into ./operator and started with Docker Compose. It generates the CA and API keys
-# for this run only; they live in ./operator/handoff on the runner and are never committed.
-# Tester side: runner/run.sh runs the suite in a container on the lt-edge network, which
-# can reach only the HTTPS proxy.
+# Operator side: Docker Compose starts the environment; wait_healthy.py and seed_keys.py
+# write a CA and API keys for this run only to ./handoff (git-ignored, never committed).
+# Tester side: blackbox-tests/runner/run.sh runs the suite in a container on the lt-edge
+# network, which can reach only the HTTPS proxy, and gets only the handoff folder.
 name: Black-box tests
 
 on:
@@ -32,18 +32,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # The env repo's compose file defaults to a local image; CI uses the published one.
+      # The compose file defaults to a local image; CI uses the published one.
       LT_IMAGE: ${{ inputs.lt_image || 'libretranslate/libretranslate:latest' }}
-      COMPOSE: docker compose -f operator/docker-compose.blackbox.yml
+      COMPOSE: docker compose -f docker-compose.blackbox.yml
     steps:
-      - name: Check out the tests
-        uses: actions/checkout@v4
-
-      - name: Check out the test environment (operator side)
-        uses: actions/checkout@v4
-        with:
-          repository: Onabulssi/libretranslate-blackbox-env
-          path: operator
+      - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
@@ -53,11 +46,9 @@ jobs:
         run: $COMPOSE up -d --quiet-pull
 
       - name: Wait until healthy (downloads en/fr models on first start)
-        working-directory: operator
         run: python wait_healthy.py --timeout 1200
 
       - name: Seed API keys and prepare the handoff
-        working-directory: operator
         run: |
           python seed_keys.py
           # Keys exist only for this run, but keep them out of the log anyway.
@@ -71,16 +62,16 @@ jobs:
         env:
           PYTEST_ARGS: ${{ inputs.pytest_args }}
         run: |
-          mkdir -p reports && chmod 777 reports
+          mkdir -p blackbox-tests/reports && chmod 777 blackbox-tests/reports
           # PYTEST_ARGS is split into words on purpose (e.g. "-m ratelimit").
-          bash runner/run.sh operator/handoff -- --junitxml=reports/junit.xml $PYTEST_ARGS
+          bash blackbox-tests/runner/run.sh handoff -- --junitxml=reports/junit.xml $PYTEST_ARGS
 
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: blackbox-report
-          path: reports/
+          path: blackbox-tests/reports/
           if-no-files-found: ignore
 
       - name: Service logs on failure

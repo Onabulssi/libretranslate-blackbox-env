@@ -41,8 +41,10 @@ From `blackbox-tests/`, in a container that can reach only the HTTPS proxy:
 ```
 
 See [`blackbox-tests/README.md`](blackbox-tests/README.md) for host runs and other targets.
-`blackbox-tests/.github/workflows/blackbox.yml` is a CI workflow written for when the
-suite had its own repository. GitHub doesn't run it from this folder.
+CI: [`.github/workflows/blackbox.yml`](.github/workflows/blackbox.yml) does the same on
+every push to `main` and on pull requests. It starts this environment with the published
+`libretranslate/libretranslate` image, seeds keys for that run only, runs the suite and
+uploads the JUnit report. Run it by hand to pick another image or add pytest arguments.
 
 ## Published service description
 
