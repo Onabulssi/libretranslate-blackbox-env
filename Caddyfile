@@ -1,0 +1,24 @@
+{
+	# Issue certificates from Caddy's own local CA; don't touch any trust store.
+	local_certs
+	skip_install_trust
+	auto_https disable_redirects
+}
+
+# Each instance answers on localhost (from this machine) and on a *.lt.test name
+# (from containers on the lt-edge network). Both names get certificates from the local CA.
+#
+# No trusted_proxies: Caddy replaces any client-sent X-Forwarded-For with the real
+# client IP, so clients cannot spoof their address to dodge IP rate limits.
+
+https://localhost:8443, https://open.lt.test:8443 {
+	reverse_proxy lt-open:5000
+}
+
+https://localhost:8444, https://keys.lt.test:8444 {
+	reverse_proxy lt-keys:5000
+}
+
+https://localhost:8445, https://flood.lt.test:8445 {
+	reverse_proxy lt-flood:5000
+}

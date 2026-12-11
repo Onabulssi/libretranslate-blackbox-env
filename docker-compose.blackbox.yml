@@ -1,0 +1,115 @@
+# LibreTranslate test environment: the system under test for the black-box suite in the
+# separate libretranslate-blackbox-tests repository. See README.md in this folder.
+#
+#   lt-open   https://localhost:8443  (https://open.lt.test:8443 on the lt-edge network)
+#   lt-keys   https://localhost:8444  (https://keys.lt.test:8444)
+#   lt-flood  https://localhost:8445  (https://flood.lt.test:8445), only with `--profile flood`
+#
+# Network isolation: LibreTranslate and Redis sit on an internal `backend` network with no
+# published ports. Caddy is the only service on both `backend` and the external `lt-edge`
+# network, and the only one publishing ports (on 127.0.0.1). A test runner attached to
+# lt-edge can reach Caddy over HTTPS and nothing else.
+#
+# The local libretranslate:en-fr image was built from a Windows checkout: its
+# scripts/entrypoint.sh has CRLF line endings and cannot run ("no such file or
+# directory"). So, like the original lt-en-fr container, we start the server directly
+# (waitress, one process, LT_THREADS threads) instead of through gunicorn.
+# Rate-limit and flood counters still live in Redis, which is what a multi-worker
+# production deployment needs and keeps counts deterministic across restarts.
+
+name: lt-blackbox
+
+x-lt: &lt
+  image: ${LT_IMAGE:-libretranslate:en-fr}
+  entrypoint: ["./venv/bin/libretranslate", "--host", "0.0.0.0"]
+  restart: unless-stopped
+  depends_on:
+    redis:
+      condition: service_healthy
+  networks: [backend]
+  healthcheck:
+    test: ["CMD-SHELL", "./venv/bin/python scripts/healthcheck.py"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 60s
+
+x-lt-env: &lt-env
+  LT_LOAD_ONLY: "en,fr"
+  LT_THREADS: "2"
+  LT_CHAR_LIMIT: "500"
+  LT_BATCH_LIMIT: "5"
+  LT_ALTERNATIVES_LIMIT: "3"
+  LT_SSL: "true"                  # behind the proxy, build https:// URLs
+  LT_TRUST_FORWARDED_FOR: "true"  # behind the proxy, rate-limit by client IP, not Caddy's
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    restart: unless-stopped
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  lt-open:
+    <<: *lt
+    environment:
+      <<: *lt-env
+      LT_REQ_LIMIT_STORAGE: "redis://redis:6379/0"
+      LT_SHARED_STORAGE: "redis://redis:6379/0"
+
+  lt-keys:
+    <<: *lt
+    environment:
+      <<: *lt-env
+      LT_API_KEYS: "true"
+      LT_API_KEYS_DB_PATH: "/app/db/api_keys.db"
+      LT_REQ_LIMIT: "10"
+      # Keyless requests are refused unless Origin matches ("$$" is a literal "$" in Compose)
+      LT_REQUIRE_API_KEY_ORIGIN: '^https://allowed\.example$$'
+      LT_REQ_LIMIT_STORAGE: "redis://redis:6379/1"
+      LT_SHARED_STORAGE: "redis://redis:6379/1"
+    volumes:
+      - lt-keys-db:/app/db
+
+  lt-flood:
+    <<: *lt
+    profiles: ["flood"]
+    environment:
+      <<: *lt-env
+      LT_REQ_LIMIT: "2"
+      LT_REQ_FLOOD_THRESHOLD: "2"
+      LT_REQ_LIMIT_STORAGE: "redis://redis:6379/2"
+      LT_SHARED_STORAGE: "redis://redis:6379/2"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - lt-open
+      - lt-keys
+    ports:
+      - "127.0.0.1:8443:8443"
+      - "127.0.0.1:8444:8444"
+      - "127.0.0.1:8445:8445"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    networks:
+      backend: {}
+      edge:
+        aliases: [open.lt.test, keys.lt.test, flood.lt.test]
+
+networks:
+  backend:
+    internal: true      # no route out, no published ports
+  edge:
+    name: lt-edge       # fixed name so a test runner can join it
+
+volumes:
+  lt-keys-db:
+  caddy-data:

@@ -1,0 +1,19 @@
+# Handoff holds the generated API keys and CA cert: never commit
+handoff/
+
+# Any local secrets or credentials
+.env
+.env.*
+*.env
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.db
+secrets/
+
+__pycache__/
+*.pyc
+.idea/
+.vscode/
