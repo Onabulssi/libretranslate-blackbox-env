@@ -359,7 +359,7 @@ Findings F1–F18 and the full status-code matrix are in [API_VALIDATION.md](API
 | T0-06 (2) | CORS preflight and the header on a real response | Pass |
 | T0-07 (6) | `application/json` on `/health`, `/languages` and `/frontend/settings` | Pass |
 
-Phase 0 checks only the transport. Phases 1–3 (contract, input validation, limits and flood) are planned in the suite's PLAN.md and will turn findings F1–F18 into repeatable checks against any target, including the gateway once it exists. The JUnit report is not committed (`reports/` is ignored).
+Phase 0 checks only the transport. Phases 1–3 (contract, input validation, limits and flood) are planned in the suite's PLAN.md and will turn findings F1–F18 into repeatable checks against any target, including the gateway once it exists. The run is written up in [../blackbox-tests/execution-logs/2026-12-11-local-run.md](../blackbox-tests/execution-logs/2026-12-11-local-run.md); the JUnit report itself is not committed (`reports/` is ignored).
 
 ### 10.4 Testability probes of `create_app()`
 
