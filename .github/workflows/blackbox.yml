@@ -13,8 +13,8 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      lt_image:
-        description: LibreTranslate image to test
+      base_image:
+        description: Published LibreTranslate image to build the test image from
         default: libretranslate/libretranslate:latest
       pytest_args:
         description: Extra pytest arguments (e.g. -m ratelimit)
@@ -32,8 +32,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # The compose file defaults to a local image; CI uses the published one.
-      LT_IMAGE: ${{ inputs.lt_image || 'libretranslate/libretranslate:latest' }}
+      # The services sit on an internal network with no route out, so they can't fetch
+      # models at start-up: build an image with the en/fr models already installed.
+      BASE_IMAGE: ${{ inputs.base_image || 'libretranslate/libretranslate:latest' }}
+      LT_IMAGE: libretranslate:en-fr
       COMPOSE: docker compose -f docker-compose.blackbox.yml
     steps:
       - uses: actions/checkout@v4
@@ -42,11 +44,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Build LibreTranslate image with en/fr models
+        run: docker build --build-arg BASE="$BASE_IMAGE" -f ci/en-fr.Dockerfile -t "$LT_IMAGE" ci
+
       - name: Start the test environment
         run: $COMPOSE up -d --quiet-pull
 
-      - name: Wait until healthy (downloads en/fr models on first start)
-        run: python wait_healthy.py --timeout 1200
+      - name: Wait until healthy
+        run: python wait_healthy.py --timeout 300
 
       - name: Seed API keys and prepare the handoff
         run: |
