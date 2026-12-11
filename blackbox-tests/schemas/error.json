@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "error.json",
+  "title": "Error envelope for 4xx/5xx responses",
+  "description": "Only the message, nothing else: an extra field may be a leaked stack trace.",
+  "type": "object",
+  "required": ["error"],
+  "properties": {
+    "error": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "health.json",
+  "title": "GET /health response",
+  "type": "object",
+  "required": ["status"],
+  "properties": {
+    "status": { "const": "ok" }
+  },
+  "additionalProperties": false
+}

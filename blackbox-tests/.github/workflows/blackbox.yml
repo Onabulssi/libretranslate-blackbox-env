@@ -1,0 +1,92 @@
+# Run the black-box suite against a fresh copy of the LibreTranslate test environment.
+#
+# Operator side: the public env repo (Onabulssi/libretranslate-blackbox-env) is checked
+# out into ./operator and started with Docker Compose. It generates the CA and API keys
+# for this run only; they live in ./operator/handoff on the runner and are never committed.
+# Tester side: runner/run.sh runs the suite in a container on the lt-edge network, which
+# can reach only the HTTPS proxy.
+name: Black-box tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      lt_image:
+        description: LibreTranslate image to test
+        default: libretranslate/libretranslate:latest
+      pytest_args:
+        description: Extra pytest arguments (e.g. -m ratelimit)
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blackbox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  blackbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # The env repo's compose file defaults to a local image; CI uses the published one.
+      LT_IMAGE: ${{ inputs.lt_image || 'libretranslate/libretranslate:latest' }}
+      COMPOSE: docker compose -f operator/docker-compose.blackbox.yml
+    steps:
+      - name: Check out the tests
+        uses: actions/checkout@v4
+
+      - name: Check out the test environment (operator side)
+        uses: actions/checkout@v4
+        with:
+          repository: Onabulssi/libretranslate-blackbox-env
+          path: operator
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Start the test environment
+        run: $COMPOSE up -d --quiet-pull
+
+      - name: Wait until healthy (downloads en/fr models on first start)
+        working-directory: operator
+        run: python wait_healthy.py --timeout 1200
+
+      - name: Seed API keys and prepare the handoff
+        working-directory: operator
+        run: |
+          python seed_keys.py
+          # Keys exist only for this run, but keep them out of the log anyway.
+          grep -E '^LT_KEY_' handoff/handoff.env | cut -d= -f2- | while read -r key; do
+            echo "::add-mask::$key"
+          done
+          # The runner container's user (uid 10001) must be able to read the handoff.
+          chmod -R a+rX handoff
+
+      - name: Run the suite
+        env:
+          PYTEST_ARGS: ${{ inputs.pytest_args }}
+        run: |
+          mkdir -p reports && chmod 777 reports
+          # PYTEST_ARGS is split into words on purpose (e.g. "-m ratelimit").
+          bash runner/run.sh operator/handoff -- --junitxml=reports/junit.xml $PYTEST_ARGS
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blackbox-report
+          path: reports/
+          if-no-files-found: ignore
+
+      - name: Service logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --tail 200
+
+      - name: Stop the test environment
+        if: always()
+        run: $COMPOSE --profile flood down -v
