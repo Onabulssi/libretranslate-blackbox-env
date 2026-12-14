@@ -93,9 +93,18 @@ API keys in the handoff:
 ## How it's built
 
 - `lt-open`, `lt-keys`, `lt-flood`: the local `libretranslate:en-fr` image (override with
-  `LT_IMAGE`), started with `./venv/bin/libretranslate --host 0.0.0.0`. The image's own
-  `scripts/entrypoint.sh` has CRLF line endings (it was built from a Windows checkout)
-  and can't run.
+  `LT_IMAGE`). By default each runs as one process, started with
+  `./venv/bin/libretranslate --host 0.0.0.0`: the image's own `scripts/entrypoint.sh` has
+  CRLF line endings (it was built from a Windows checkout) and can't run as is.
+- **Production mode (CI uses it):** add `-f docker-compose.gunicorn.yml` to every
+  `docker compose` command to serve each instance with gunicorn and 4 workers, through the
+  image's own entrypoint (carriage returns stripped). It also sets `FORWARDED_ALLOW_IPS`:
+  under gunicorn, download links get their `https://` scheme from the proxy's
+  `X-Forwarded-Proto`, which gunicorn otherwise ignores.
+
+  ```powershell
+  docker compose -f docker-compose.yml -f docker-compose.gunicorn.yml up -d
+  ```
 - `redis`: shared rate-limit and IP-ban counters (`memory://` would be per process).
 - `caddy`: TLS termination with its own local CA. It's the only service on the external
   `lt-edge` network and the only one publishing ports (on 127.0.0.1). LibreTranslate and

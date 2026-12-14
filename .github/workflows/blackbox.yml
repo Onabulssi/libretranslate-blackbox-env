@@ -1,8 +1,10 @@
 # Run the black-box suite (blackbox-tests/) against a fresh copy of the test environment
 # defined in environment/.
 #
-# Operator side: Docker Compose starts the environment; wait_healthy.py and seed_keys.py
-# write a CA and API keys for this run only to environment/handoff (git-ignored, never committed).
+# Operator side: Docker Compose starts the environment, each LibreTranslate instance served by
+# gunicorn with 4 workers as in production (environment/docker-compose.gunicorn.yml).
+# wait_healthy.py and seed_keys.py write a CA and API keys for this run only to
+# environment/handoff (git-ignored, never committed).
 # Tester side: blackbox-tests/runner/run.sh runs the suite in a container on the lt-edge
 # network, which can reach only the HTTPS proxy, and gets only the handoff folder.
 name: Black-box tests
@@ -36,7 +38,8 @@ jobs:
       # models at start-up: build an image with the en/fr models already installed.
       BASE_IMAGE: ${{ inputs.base_image || 'libretranslate/libretranslate:latest' }}
       LT_IMAGE: libretranslate:en-fr
-      COMPOSE: docker compose -f environment/docker-compose.yml
+      # gunicorn with 4 workers per instance, as the published image runs in production
+      COMPOSE: docker compose -f environment/docker-compose.yml -f environment/docker-compose.gunicorn.yml
     steps:
       - uses: actions/checkout@v4
 

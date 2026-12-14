@@ -1,0 +1,31 @@
+# Run the LibreTranslate instances the way the published image does in production:
+# through its own scripts/entrypoint.sh, which starts gunicorn with LT_THREADS workers.
+# CI uses this with 4 workers per instance. Add it on top of the main file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gunicorn.yml up -d
+#
+# The entrypoint runs with its carriage returns stripped, so the same file also runs
+# the local libretranslate:en-fr image built from a Windows checkout (CRLF endings).
+# Rate-limit, flood and key-quota counters already live in Redis, so they are shared
+# by all workers; the translation cache and the API-key lookup cache are per worker.
+
+x-gunicorn: &gunicorn
+  entrypoint:
+    - bash
+    - -c
+    # The script's name stays scripts/entrypoint.sh, so it still finds the app folder.
+    # ("$$" is a literal "$" in Compose.)
+    - exec bash -c "$$(tr -d '\r' < scripts/entrypoint.sh)" scripts/entrypoint.sh
+  environment:
+    LT_THREADS: "4"   # the entrypoint passes this to gunicorn as --workers
+    # Under gunicorn, LT_SSL does not set the scheme of generated links (translatedFileUrl):
+    # gunicorn does, from X-Forwarded-Proto, but only for proxies it trusts (default:
+    # localhost). Without this, a service published as HTTPS hands out http:// links.
+    # Trusting every address is safe here: only Caddy can reach the instances (internal
+    # network), and Caddy replaces any X-Forwarded-* header a client sends.
+    FORWARDED_ALLOW_IPS: "*"
+
+services:
+  lt-open: *gunicorn
+  lt-keys: *gunicorn
+  lt-flood: *gunicorn
