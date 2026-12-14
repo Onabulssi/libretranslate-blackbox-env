@@ -26,14 +26,14 @@ There are two sides, kept in two places. The suite only ever sees the right-hand
 
 | | Operator side (system under test) | Tester side (`blackbox-tests/`) |
 |---|---|---|
-| Where | Root of the `libretranslate-blackbox-env` repository | `blackbox-tests/` in the same repository |
+| Where | `environment/` in the `libretranslate-blackbox-env` repository | `blackbox-tests/` in the same repository |
 | Knows | Docker, `ltmanage`, the key database, the server config | The published service description, a CA certificate, API keys |
 | Produces | A running service + `handoff/` (`root.crt`, `handoff.env` with the keys) + a published service description (its `README.md`) | Test results, `reports/` |
 | For a hosted environment | The hosting team | Same suite, a different target file and handoff |
 
 ### 2a. Operator side: local test environment
 
-Documented in the repository's top-level `README.md`. In short:
+Documented in `environment/README.md`. In short:
 - **Docker Compose project `lt-blackbox`**: three LibreTranslate instances from the local `libretranslate:en-fr` image (`lt-open` without keys, `lt-keys` with keys required, `lt-flood` on request). Plus Redis for shared rate-limit counters, and Caddy for TLS with its own local CA.
 - **Network isolation.** LibreTranslate and Redis are on an internal network with no published ports. Caddy is the only service on the external `lt-edge` network, and the only one publishing ports (on 127.0.0.1). It answers on `localhost:8443/8444/8445` from this machine and on `open/keys/flood.lt.test` from `lt-edge`.
 - **Provisioning.** `wait_healthy.py` copies the CA to `handoff/root.crt`; `seed_keys.py` creates the three test keys and writes `handoff/handoff.env`. Both scripts are the operator's, not the suite's.
@@ -88,9 +88,9 @@ Settings are loaded in that order; later sources win. Empty variables count as u
 
 ### Steps to run (verified on this machine)
 
-Operator side, at the repository root:
+Operator side, in `environment/`:
 ```powershell
-docker compose -f docker-compose.blackbox.yml up -d
+docker compose up -d
 ```
 ```powershell
 python wait_healthy.py
@@ -101,10 +101,10 @@ python seed_keys.py
 
 Tester side, in `blackbox-tests`. The reference run is from a container on `lt-edge`, which can reach only the proxy:
 ```powershell
-.\runner\run.ps1 -Handoff ..\handoff
+.\runner\run.ps1 -Handoff ..\environment\handoff
 ```
 ```powershell
-.\runner\run.ps1 -Handoff ..\handoff -- -m ratelimit
+.\runner\run.ps1 -Handoff ..\environment\handoff -- -m ratelimit
 ```
 
 Or from this machine (quicker while writing tests):
@@ -112,7 +112,7 @@ Or from this machine (quicker while writing tests):
 python -m venv .venv; .\.venv\Scripts\python -m pip install -r requirements.txt
 ```
 ```powershell
-$env:LT_ENV_FILE = "..\handoff\handoff.env"; .\.venv\Scripts\python -m pytest
+$env:LT_ENV_FILE = "..\environment\handoff\handoff.env"; .\.venv\Scripts\python -m pytest
 ```
 
 ---
@@ -137,28 +137,28 @@ A case whose expected value can only be justified by the source code is written 
 
 ```
 libretranslate-blackbox-env/            ← the repository
-  docker-compose.blackbox.yml  Caddyfile  wait_healthy.py  seed_keys.py  _compose.py  README.md
-                              ← operator side (see the top-level README.md)
-  handoff/                    ← root.crt + handoff.env (git-ignored)
+  environment/                ← operator side (see environment/README.md)
+    docker-compose.yml  Caddyfile  wait_healthy.py  seed_keys.py  _compose.py  image/  README.md
+    handoff/                  ← root.crt + handoff.env (git-ignored)
   blackbox-tests/             ← tester side: this folder
-  PLAN.md                     ← this file
-  README.md                   ← how to run (short; links here)
-  requirements.txt  pytest.ini  .env.example  .gitignore  .dockerignore
-  docs/
-    code-review-notes.md      ← H1–H15, from reading the source; not test input
-  targets/                    ← published description per deployment (the spec)
-    local.toml  local-docker.toml  example-hosted.toml
-  schemas/                    ← JSON Schema files, one per response shape
-    health.json  error.json   (Phase 1 adds the rest)
-  lt_client/                  ← config, HTTP client (no retries), assertions, redaction
-    config.py  client.py  capabilities.py  assertions.py  redact.py   (report.py in Phase 5)
-  runner/
-    Dockerfile  run.ps1  run.sh
-  reports/                    ← junit.xml, report.html, findings.md (git-ignored)
-  tests/
-    conftest.py               ← settings, spec, clients, reported capabilities, key fixtures
-    test_00_transport.py      ← Phase 0
-    (Phase 1–4 add test_10_contract.py … test_50_flood.py and cases/payload_cases.py)
+    PLAN.md                   ← this file
+    README.md                 ← how to run (short; links here)
+    requirements.txt  pytest.ini  .env.example  .gitignore  .dockerignore
+    docs/
+      code-review-notes.md    ← H1–H15, from reading the source; not test input
+    targets/                  ← published description per deployment (the spec)
+      local.toml  local-docker.toml  example-hosted.toml
+    schemas/                  ← JSON Schema files, one per response shape
+      health.json  error.json   (Phase 1 adds the rest)
+    lt_client/                ← config, HTTP client (no retries), assertions, redaction
+      config.py  client.py  capabilities.py  assertions.py  redact.py   (report.py in Phase 5)
+    runner/
+      Dockerfile  run.ps1  run.sh
+    reports/                  ← junit.xml, report.html, findings.md (git-ignored)
+    tests/
+      conftest.py             ← settings, spec, clients, reported capabilities, key fixtures
+      test_00_transport.py    ← Phase 0
+      (Phase 1–4 add test_10_contract.py … test_50_flood.py and cases/payload_cases.py)
 
 ```
 
@@ -203,11 +203,11 @@ Phases 2 and 3 only depend on Phase 1, so two people can build them at the same 
 
 **Objective.** A service anyone can bring up, a strict boundary between the operator and the tester, and a test skeleton that later phases only add test files to.
 
-**Deliverables: operator side** (repository root)
+**Deliverables: operator side** (`environment/`)
 
 | File | Contents |
 |---|---|
-| `docker-compose.blackbox.yml` | `lt-open`, `lt-keys`, `redis`, `caddy`, plus `lt-flood` under `profiles: [flood]`. The LibreTranslate services share one YAML anchor (image, entrypoint override, healthcheck) and differ only in environment. Networks: `backend` (internal) and `lt-edge` (external, Caddy only, with `*.lt.test` aliases) |
+| `docker-compose.yml` | `lt-open`, `lt-keys`, `redis`, `caddy`, plus `lt-flood` under `profiles: [flood]`. The LibreTranslate services share one YAML anchor (image, entrypoint override, healthcheck) and differ only in environment. Networks: `backend` (internal) and `lt-edge` (external, Caddy only, with `*.lt.test` aliases) |
 | `Caddyfile` | Local CA, no trust-store install, no HTTP redirects. Each instance answers on `localhost:<port>` and `<name>.lt.test:<port>`. No `trusted_proxies`, so client-sent `X-Forwarded-For` is replaced |
 | `wait_healthy.py` | Copies the CA to `handoff/root.crt`, then waits for `/health` over HTTPS on each instance (default 900 s; `--flood` adds `lt-flood`). On timeout, prints the last 100 log lines |
 | `seed_keys.py` | Removes the keys named in the previous handoff, adds 3 new UUID keys with `ltmanage`, writes `handoff/handoff.env`, checks the database holds exactly 3. Never prints key values |
@@ -538,7 +538,7 @@ Phases 2 and 3 only depend on Phase 1, so two people can build them at the same 
 
 | Job | Trigger | Steps | Budget |
 |---|---|---|---|
-| `blackbox-default` | Push / PR in this repository, and on demand when LibreTranslate changes | **Operator stage** (repository root): `compose up -d` → `wait_healthy.py` → `seed_keys.py` → hands `handoff/` to the next stage. **Test stage** (`blackbox-tests/`): `runner/run.sh <handoff>` (default markers) → upload `reports/`. Then the operator stage runs `compose down -v` (always) | < 15 min |
+| `blackbox-default` | Push / PR in this repository, and on demand when LibreTranslate changes | **Operator stage** (`environment/`): `compose up -d` → `wait_healthy.py` → `seed_keys.py` → hands `environment/handoff/` to the next stage. **Test stage** (`blackbox-tests/`): `runner/run.sh <handoff>` (default markers) → upload `reports/`. Then the operator stage runs `compose down -v` (always) | < 15 min |
 | `blackbox-nightly` | Schedule | As above, plus `-m "ratelimit or slow"`, then `--profile flood up` and `-m flood` with `LT_ALLOW_DESTRUCTIVE=true` | < 60 min |
 | `blackbox-hosted` | Manual, with a target-name input | No operator stage. The handoff (keys, CA) comes from CI secrets, `LT_TARGET` from the input. Default markers only, unless an input explicitly enables `ratelimit` | < 10 min |
 

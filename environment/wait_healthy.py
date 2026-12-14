@@ -1,8 +1,8 @@
 """Export Caddy's local root CA to handoff/, then wait until every instance answers /health over HTTPS.
 
 Usage:
-    python env/wait_healthy.py            # lt-open + lt-keys
-    python env/wait_healthy.py --flood    # also lt-flood (start it with `--profile flood up -d`)
+    python environment/wait_healthy.py            # lt-open + lt-keys
+    python environment/wait_healthy.py --flood    # also lt-flood (start it with `--profile flood up -d`)
 
 Standard library only.
 """

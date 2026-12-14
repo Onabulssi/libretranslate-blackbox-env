@@ -1,4 +1,4 @@
-"""Small helpers shared by the env/ scripts. Standard library only."""
+"""Small helpers shared by the environment/ scripts. Standard library only."""
 from __future__ import annotations
 
 import subprocess
@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 ENV_DIR = Path(__file__).resolve().parent
-COMPOSE_FILE = ENV_DIR / "docker-compose.blackbox.yml"
+COMPOSE_FILE = ENV_DIR / "docker-compose.yml"
 # Everything the tester gets (and nothing else): CA certificate + API keys.
 HANDOFF_DIR = ENV_DIR / "handoff"
 CA_PATH = HANDOFF_DIR / "root.crt"

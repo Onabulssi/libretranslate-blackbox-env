@@ -1,8 +1,8 @@
 # Run the black-box suite (blackbox-tests/) against a fresh copy of the test environment
-# defined at the top of this repository.
+# defined in environment/.
 #
 # Operator side: Docker Compose starts the environment; wait_healthy.py and seed_keys.py
-# write a CA and API keys for this run only to ./handoff (git-ignored, never committed).
+# write a CA and API keys for this run only to environment/handoff (git-ignored, never committed).
 # Tester side: blackbox-tests/runner/run.sh runs the suite in a container on the lt-edge
 # network, which can reach only the HTTPS proxy, and gets only the handoff folder.
 name: Black-box tests
@@ -36,7 +36,7 @@ jobs:
       # models at start-up: build an image with the en/fr models already installed.
       BASE_IMAGE: ${{ inputs.base_image || 'libretranslate/libretranslate:latest' }}
       LT_IMAGE: libretranslate:en-fr
-      COMPOSE: docker compose -f docker-compose.blackbox.yml
+      COMPOSE: docker compose -f environment/docker-compose.yml
     steps:
       - uses: actions/checkout@v4
 
@@ -45,23 +45,23 @@ jobs:
           python-version: "3.12"
 
       - name: Build LibreTranslate image with en/fr models
-        run: docker build --build-arg BASE="$BASE_IMAGE" -f ci/en-fr.Dockerfile -t "$LT_IMAGE" ci
+        run: docker build --build-arg BASE="$BASE_IMAGE" -f environment/image/en-fr.Dockerfile -t "$LT_IMAGE" environment/image
 
       - name: Start the test environment
         run: $COMPOSE up -d --quiet-pull
 
       - name: Wait until healthy
-        run: python wait_healthy.py --timeout 300
+        run: python environment/wait_healthy.py --timeout 300
 
       - name: Seed API keys and prepare the handoff
         run: |
-          python seed_keys.py
+          python environment/seed_keys.py
           # Keys exist only for this run, but keep them out of the log anyway.
-          grep -E '^LT_KEY_' handoff/handoff.env | cut -d= -f2- | while read -r key; do
+          grep -E '^LT_KEY_' environment/handoff/handoff.env | cut -d= -f2- | while read -r key; do
             echo "::add-mask::$key"
           done
           # The runner container's user (uid 10001) must be able to read the handoff.
-          chmod -R a+rX handoff
+          chmod -R a+rX environment/handoff
 
       - name: Run the suite
         env:
@@ -69,7 +69,7 @@ jobs:
         run: |
           mkdir -p blackbox-tests/reports && chmod 777 blackbox-tests/reports
           # PYTEST_ARGS is split into words on purpose (e.g. "-m ratelimit").
-          bash blackbox-tests/runner/run.sh handoff -- --junitxml=reports/junit.xml $PYTEST_ARGS
+          bash blackbox-tests/runner/run.sh environment/handoff -- --junitxml=reports/junit.xml $PYTEST_ARGS
 
       - name: Upload test report
         if: always()

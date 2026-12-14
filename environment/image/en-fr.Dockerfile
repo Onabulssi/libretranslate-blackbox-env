@@ -3,7 +3,7 @@
 # The services run on an internal Docker network with no route out, so they cannot
 # download models when they start. Build this image (with internet access) first:
 #
-#   docker build -f ci/en-fr.Dockerfile -t libretranslate:en-fr ci
+#   docker build -f environment/image/en-fr.Dockerfile -t libretranslate:en-fr environment/image
 #
 # BASE picks the published image to start from.
 ARG BASE=libretranslate/libretranslate:latest
