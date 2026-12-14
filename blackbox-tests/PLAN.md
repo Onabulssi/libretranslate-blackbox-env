@@ -262,6 +262,50 @@ Phases 2 and 3 only depend on Phase 1, so two people can build them at the same 
 - *Operator side:* the local `libretranslate:en-fr` image can't use its own entrypoint (CRLF line endings in `scripts/entrypoint.sh`), so by default the instances run without gunicorn. *Update 2026-12-14:* `environment/docker-compose.gunicorn.yml` runs the image's own entrypoint with the carriage returns stripped: gunicorn, 4 workers per instance. CI uses it, so CI now matches how the official image runs.
 - *API:* every response carries `Access-Control-Allow-Origin: *` together with `Access-Control-Allow-Credentials: true`. Browsers reject this pair for credentialed requests. It's recorded as code-review note H15 and will be an *observe* case in Phase 1.
 
+**Base image pinned (2026-12-15)**
+
+CI used to build from `libretranslate/libretranslate:latest`. It now builds from
+`v1.11.0@sha256:0fc2e45e252c…`, set in `.github/workflows/blackbox.yml` and
+`environment/image/en-fr.Dockerfile`. Moving to a new release means changing both in one PR.
+
+*What `:latest` had been doing.* The server under test changed with no change in this repo:
+
+| When | Image | How it ran |
+|---|---|---|
+| Live API validation (F1–F18) | upstream `main` at `343d953`: 1.10.0 plus UI translations, before the #1042 fix | one process |
+| Local suite runs | 1.10.0 (local `libretranslate:en-fr`) | one process, later gunicorn |
+| CI up to 2026-12-11 | `latest` = 1.10.0 | one process |
+| CI on 2026-12-14 (PR #1 to PR #4) | `latest` = 1.11.0, build `sha256:21202863c71d…` | one process, then gunicorn |
+| CI from now on | `v1.11.0`, build `sha256:0fc2e45e252c…` | gunicorn, 4 workers |
+
+Upstream pushed 1.11.0 twice: the `v1.11.0` tag and `latest` point to different builds. The pin
+follows the release tag, so it isn't the exact build the 2026-12-14 runs used.
+
+*What changed upstream from 1.10.0 to 1.11.0.* No API change. One code change:
+`libretranslate/main.py` loads the app only in `main()`, not on import. That fixes upstream
+issue #1042: gunicorn's master imported the app, and a worker restarted by `--max-requests 250`
+hung on exit until `--timeout` (2400 s) ran out. The rest is Hungarian and Serbian UI
+translations and an upstream unit test.
+
+*Why that matters here.* The gunicorn mode recycles each worker every 250 requests. Going by the
+upstream issue, on 1.10.0 every recycle takes one of the 4 workers away for up to 40 minutes, so a
+long or repeated run slows down and then stops answering. (Not reproduced here: no run so far
+sent enough requests.) The local `libretranslate:en-fr` image is still 1.10.0. Rebuild it before
+using the gunicorn mode locally:
+
+```powershell
+docker build -f environment/image/en-fr.Dockerfile -t libretranslate:en-fr environment/image
+```
+
+*Rerun on the pinned image (CI, 2026-12-15).* Both instances run 4 gunicorn workers.
+
+| Run | Result | Same as before the pin? |
+|---|---|---|
+| Default suite | 32 passed, 3 deselected, 16 xfailed | yes |
+| `-m ratelimit` | 3 xfailed (F1, F11, F12) | yes |
+
+Every finding is still there in 1.11.0: no xfail turned into a pass.
+
 **Phase 0 test review (2026-12-14)**
 
 The tests were rewritten to read plainly: one docstring per test saying what it checks, named helpers (`negotiated_tls_version`, `context_offering_only`), and hyphenated case IDs (`[TLS1.0]`, `[missing-url]`) that can be selected on the command line. Changes in what is tested:

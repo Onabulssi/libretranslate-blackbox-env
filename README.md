@@ -17,7 +17,10 @@ Read the folders in this order:
 
 CI: [`.github/workflows/blackbox.yml`](.github/workflows/blackbox.yml) starts the
 environment, runs the suite and uploads the JUnit report on every push to `main` and on
-pull requests. [`.github/workflows/nightly-ratelimit.yml`](.github/workflows/nightly-ratelimit.yml)
+pull requests.
+[`.github/workflows/random-order.yml`](.github/workflows/random-order.yml), started by hand,
+runs the suite n times in random order and saves one report for all the runs.
+[`.github/workflows/nightly-ratelimit.yml`](.github/workflows/nightly-ratelimit.yml)
 runs the opt-in rate-limit tests (`-m ratelimit`) the same way every night.
 
 ## Quick start
