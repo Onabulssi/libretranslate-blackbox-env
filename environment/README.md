@@ -54,7 +54,8 @@ From `../blackbox-tests/`, in a container that can reach only the HTTPS proxy:
 See [`blackbox-tests/README.md`](../blackbox-tests/README.md) for host runs and other targets.
 CI: [`.github/workflows/blackbox.yml`](../.github/workflows/blackbox.yml) does the same on
 every push to `main` and on pull requests. It builds `libretranslate:en-fr` from the
-published `libretranslate/libretranslate` image with the en/fr models installed
+published `libretranslate/libretranslate` image, pinned to release `v1.11.0` by digest
+(`sha256:0fc2e45e252c…`), with the en/fr models installed
 ([`image/en-fr.Dockerfile`](image/en-fr.Dockerfile): the internal network can't download them),
 starts this environment, seeds keys for that run only, runs the suite and uploads the
 JUnit report. Run it by hand to pick another base image or add pytest arguments.
