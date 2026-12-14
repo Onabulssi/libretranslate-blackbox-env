@@ -14,16 +14,27 @@ Everything that needs inside access (Docker, `ltmanage`, the key database) happe
 | File | What |
 |---|---|
 | `docker-compose.yml` | The services: three LibreTranslate instances, Redis and Caddy |
+| `docker-compose.gunicorn.yml` | Optional override: gunicorn with 4 workers per instance (production mode, what CI runs) |
 | `Caddyfile` | TLS termination and routing for the three instances |
 | `wait_healthy.py` | Copies the CA to `handoff/root.crt`, waits for `/health` over HTTPS |
 | `seed_keys.py` | (Re)creates the test API keys, writes `handoff/handoff.env` |
 | `_compose.py` | Helpers shared by the two scripts |
-| `image/en-fr.Dockerfile` | LibreTranslate image with the en/fr models installed at build time |
+| `image/en-fr.Dockerfile` | LibreTranslate `v1.11.0` (pinned by digest) with the en/fr models installed at build time |
 | `handoff/` | Generated: CA certificate and API keys for the tester. Git-ignored |
 
 ## Start, provision, stop
 
-Run these from this folder (`environment/`):
+The services can't download models (their network has no route out), so build the
+`libretranslate:en-fr` image first, once, and again whenever the base image changes. From
+the repository root:
+
+```powershell
+docker build -f environment/image/en-fr.Dockerfile -t libretranslate:en-fr environment/image
+```
+
+Then run these from this folder (`environment/`). To run gunicorn as CI does, add
+`-f docker-compose.yml -f docker-compose.gunicorn.yml` to every `docker compose` command
+(see [How it's built](#how-its-built)).
 
 ```powershell
 docker compose up -d
@@ -57,8 +68,18 @@ every push to `main` and on pull requests. It builds `libretranslate:en-fr` from
 published `libretranslate/libretranslate` image, pinned to release `v1.11.0` by digest
 (`sha256:0fc2e45e252c…`), with the en/fr models installed
 ([`image/en-fr.Dockerfile`](image/en-fr.Dockerfile): the internal network can't download them),
-starts this environment, seeds keys for that run only, runs the suite and uploads the
-JUnit report. Run it by hand to pick another base image or add pytest arguments.
+starts this environment in gunicorn mode, checks that each instance runs 4 gunicorn workers,
+seeds keys for that run only, runs the suite and uploads the JUnit report. Run it by hand to
+pick another base image or add pytest arguments. Two more workflows set up the environment
+the same way:
+[`nightly-ratelimit.yml`](../.github/workflows/nightly-ratelimit.yml) runs the opt-in
+`-m ratelimit` tests every night, and
+[`random-order.yml`](../.github/workflows/random-order.yml), started by hand, runs the suite
+several times in random order (clearing the Redis counters between runs).
+
+To move to another LibreTranslate release, change the base image in
+`image/en-fr.Dockerfile` and in `blackbox.yml` (job default and `base_image` input) and
+`random-order.yml` (`base_image` input), in one pull request.
 
 ## Published service description
 

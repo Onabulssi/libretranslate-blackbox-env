@@ -35,6 +35,10 @@ python -m venv .venv; .\.venv\Scripts\python -m pip install -r requirements.txt
 $env:LT_ENV_FILE = "..\environment\handoff\handoff.env"; .\.venv\Scripts\python -m pytest
 ```
 
+Select one group with a marker, e.g. `-- -m transport` or `-- -m findings` (all markers
+are listed in `pytest.ini`). Known defects are strict `xfail`: a run that is all passed and
+xfailed is green; an XPASS fails the run, so a fixed defect gets noticed.
+
 Opt-in groups (they deliberately trip limits; only with the operator's agreement):
 
 ```powershell
@@ -73,3 +77,5 @@ and HTML report. Replay a run's order locally with its seed:
 | `schemas/` | JSON Schemas for response shapes |
 | `runner/` | Container image, run scripts, and `summarize_runs.py` (report for repeated random-order runs) |
 | `docs/code-review-notes.md` | Hypotheses from reading the source: used to pick inputs, never as expected results |
+| `execution-logs/` | Write-ups of notable runs |
+| `reports/` | Generated JUnit / HTML reports (git-ignored) |
