@@ -231,11 +231,11 @@ Phases 2 and 3 only depend on Phase 1, so two people can build them at the same 
 
 | ID | Case | Expected | Source |
 |---|---|---|---|
-| T0-01 | A URL that isn't `https://` (env or target file), a target with no `urls.open`, invalid TOML | Usage error with a clear message; a real pytest run exits with code 4 | G (suite rule) |
+| T0-01 | A URL that isn't `https://` (env or target file), `https://` with no host, a target with no `urls.open`, invalid TOML | `ConfigError` with a clear message, raised before any request is sent | G (suite rule) |
 | T0-02 | `GET /health` over HTTPS with the CA bundle, on each instance | 200, matches `health.json` | D |
 | T0-03 | Same request with no CA bundle (system trust store) | `SSLError`, and the same request with checks off returns 200 (so the failure is about trust) | G |
 | T0-04 | Plain `http://` to the HTTPS port | Not 200 | P (HTTPS only) |
-| T0-05 | TLS 1.0 / 1.1 handshake; default handshake | Server sends a `protocol_version` alert; default gives TLS 1.2 or 1.3 | P (TLS 1.2+) |
+| T0-05 | TLS 1.0 / 1.1 handshake; TLS 1.2-only handshake; default handshake | 1.0 / 1.1: server sends a `protocol_version` alert. 1.2-only: accepted. Default: TLS 1.2 or 1.3 | P (TLS 1.2 and 1.3) |
 | T0-06 | `OPTIONS /translate` preflight; a real `POST /translate` with `Origin` | CORS allow headers present | G |
 | T0-07 | `GET /health`, `/languages`, `/frontend/settings` on each instance | `Content-Type: application/json` | D |
 
@@ -260,6 +260,41 @@ Phases 2 and 3 only depend on Phase 1, so two people can build them at the same 
 **Observations from Phase 0**
 - *Operator side:* the local `libretranslate:en-fr` image can't use its own entrypoint (CRLF line endings in `scripts/entrypoint.sh`), so the instances run without gunicorn. Rebuilding the image from a checkout with LF endings would let the environment match how the official image runs.
 - *API:* every response carries `Access-Control-Allow-Origin: *` together with `Access-Control-Allow-Credentials: true`. Browsers reject this pair for credentialed requests. It's recorded as code-review note H15 and will be an *observe* case in Phase 1.
+
+**Phase 0 test review (2026-12-14)**
+
+The tests were rewritten to read plainly: one docstring per test saying what it checks, named helpers (`negotiated_tls_version`, `context_offering_only`), and hyphenated case IDs (`[TLS1.0]`, `[missing-url]`) that can be selected on the command line. Changes in what is tested:
+
+- **Removed:** the end-to-end T0-01 check that started a second pytest run with an `http://` URL. The same rule is covered by the direct `load_settings` cases.
+- **Added:** `T0-05 tls_1_2_is_accepted` (a TLS 1.2-only client gets in) and `T0-01 base_url_without_host_is_rejected`. Both were added because a mutant survived without them (below).
+- Phase 0 now has **23 tests**.
+
+*Flakiness.* 50 runs in the runner container and 35 runs on this machine with the test order shuffled by seed (seeds 1–25 and 101–110, with a 21-test and then the final 23-test suite): every run passed, no test changed outcome.
+
+*Mutation check.* Each server mutant is a deliberately broken proxy config, loaded with `caddy reload` while the suite runs in the runner container. Each code mutant is one edit to `lt_client/config.py`, checked against the T0-01 tests. A mutant is killed when at least one test fails.
+
+| Mutant | Killed by |
+|---|---|
+| M01 `/health` returns 503 (open) | T0-02, T0-03, T0-07 |
+| M02 `/health` body is not `{"status": "ok"}` | T0-02 |
+| M03 `/health` returns 503 (keys) | T0-02, T0-07 (keys) |
+| M04 `Access-Control-Allow-Origin` removed | both T0-06 |
+| M05 preflight doesn't allow `POST` | T0-06 preflight |
+| M06 preflight doesn't allow `Content-Type` | T0-06 preflight |
+| M07 / M08 JSON served as `text/html` (open / keys) | T0-02, T0-07 |
+| M09 certificate for the wrong host name | T0-02, T0-03, T0-05, T0-06, T0-07 |
+| M10 certificate from a different CA | T0-02, T0-05, T0-06, T0-07 |
+| M11 plain HTTP instead of HTTPS on 8443 | T0-02 … T0-07, including T0-04 |
+| M12 TLS 1.2 switched off (TLS 1.3 only) | `T0-05 tls_1_2_is_accepted` (**survived** before that test existed) |
+| C1 `http://` accepted as well as `https://` | T0-01 |
+| C2 URL scheme not checked | T0-01 |
+| C3 missing base URL not reported | T0-01 |
+| C4 broken TOML not turned into a `ConfigError` | T0-01 |
+| C5 `https://` without a host accepted | `T0-01 base_url_without_host_is_rejected` (**survived** before that test existed) |
+
+Result: 17 of 17 mutants killed. Not testable with this environment: TLS below 1.2 (Caddy can't be configured to offer it) and a 200 for plain HTTP on the HTTPS port (Caddy always answers 400). T0-05 legacy and T0-04 stay as guards for other proxies.
+
+*Timing risk found.* From this machine a run takes ~17 s against ~0.2 s in the container. `localhost` resolves to `::1` first, the proxy only listens on `127.0.0.1`, so each new connection waits ~2 s before falling back to IPv4. Tests pass, but an `LT_TIMEOUT` under ~3 s would make host runs fail at random. Publishing the ports on `[::1]` too, or using `127.0.0.1` with a matching certificate name, would remove the delay.
 
 ---
 
