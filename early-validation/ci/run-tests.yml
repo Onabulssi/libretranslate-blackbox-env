@@ -1,0 +1,154 @@
+# PROPOSAL - not active. To adopt, replace .github/workflows/run-tests.yml.
+#
+# PR builds restore models from the cache that warm-model-cache.yml fills on main.
+# No job in this workflow downloads models when the cache is warm.
+name: Run tests
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+    paths:
+    - '*.py'
+    - 'requirements.txt'
+    - 'libretranslate/**'
+    - '.github/workflows/run-tests.yml'
+
+env:
+  LT_TEST_LANGS: en,es
+
+jobs:
+
+  tests_python:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python-version: ['3.8', '3.9', '3.10', '3.11', '3.12', '3.13', '3.14']
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python-version }}
+        cache: pip
+        cache-dependency-path: pyproject.toml
+
+    # Restore only: PR runs never write the model cache.
+    # No exact key exists on purpose; restore-keys picks the newest save for these
+    # languages and dependency versions.
+    - name: Restore models
+      id: models
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.local/share/argos-translate
+          ~/.cache/minisbd
+        key: lt-models-${{ env.LT_TEST_LANGS }}-${{ hashFiles('pyproject.toml') }}-none
+        restore-keys: |
+          lt-models-${{ env.LT_TEST_LANGS }}-${{ hashFiles('pyproject.toml') }}-
+
+    # libretranslate/init.py skips the download when >= 2 packages are installed,
+    # so a restored cache means no network access for models.
+    - name: Check models were restored
+      run: |
+        n=$(ls ~/.local/share/argos-translate/packages 2>/dev/null | wc -l)
+        echo "Restored model packages: $n"
+        if [ "$n" -lt 2 ]; then
+          echo "::warning::Model cache missed - tests will download models (slow). Run 'Warm model cache' on main."
+        fi
+
+    - name: Cache pre-commit environments
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/pre-commit
+        key: pre-commit-${{ matrix.python-version }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+    - name: Install dependencies
+      run: |
+        pipx install hatch
+        pipx inject hatch "virtualenv<20.29.0" --force
+        hatch run locales
+
+    - name: Test with pytest
+      run: hatch run test
+
+
+  test_docker_build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      # Layer cache in GitHub Actions: unchanged layers (apt, pip install) are reused.
+      - name: Docker build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          tags: libretranslate:ci
+          load: true
+          cache-from: type=gha,scope=lt-image
+          cache-to: type=gha,scope=lt-image,mode=max
+
+      - name: Save image for the healthcheck job
+        run: docker save libretranslate:ci -o /tmp/lt-image.tar
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lt-image
+          path: /tmp/lt-image.tar
+          retention-days: 1
+
+  # Baking models into the image (with_models=true) moves to the nightly/release
+  # pipeline; see README.md. Note the current "Docker build with some models" step
+  # never installs models, because it omits --build-arg with_models=true.
+
+
+  test_docker_healthcheck:
+    needs: test_docker_build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lt-image
+          path: /tmp
+
+      - name: Load image
+        run: docker load -i /tmp/lt-image.tar
+
+      - name: Restore models
+        id: models
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.local/share/argos-translate
+            ~/.cache/minisbd
+          key: lt-models-${{ env.LT_TEST_LANGS }}-${{ hashFiles('pyproject.toml') }}-none
+          restore-keys: |
+            lt-models-${{ env.LT_TEST_LANGS }}-${{ hashFiles('pyproject.toml') }}-
+
+      # Mount the restored models read-only: the container finds >= 2 packages and
+      # skips the download at boot.
+      - name: Start container
+        run: |
+          docker run -d --name lt -p 5000:5000 \
+            -e LT_LOAD_ONLY=$LT_TEST_LANGS \
+            -v "$HOME/.local/share/argos-translate:/home/libretranslate/.local/share/argos-translate:ro" \
+            libretranslate:ci
+
+      # Wait for a real translation, not the Docker health status: healthcheck.py
+      # reports healthy while the container is still booting.
+      - name: Wait until it translates
+        run: |
+          for i in $(seq 1 60); do
+            out=$(curl -s -m 5 -X POST localhost:5000/translate -H 'Content-Type: application/json' \
+                  -d '{"q":"Hello","source":"en","target":"es"}' || true)
+            if echo "$out" | grep -q translatedText; then echo "Ready after ${i}x2s: $out"; exit 0; fi
+            sleep 2
+          done
+          echo "LibreTranslate did not translate within 120 s"; docker logs lt | tail -50; exit 1

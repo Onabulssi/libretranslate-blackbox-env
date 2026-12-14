@@ -1,0 +1,53 @@
+# PROPOSAL - not active. To adopt, copy to .github/workflows/warm-model-cache.yml.
+#
+# Downloads the test models once, on the default branch, and saves them in the
+# GitHub Actions cache. Pull-request workflows can restore caches created on the
+# base branch, so PR builds never download models themselves.
+name: Warm model cache
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'pyproject.toml'                  # argos-translate / minisbd versions
+      - 'libretranslate/init.py'          # how models are installed
+      - 'scripts/install_models.py'
+      - '.github/workflows/warm-model-cache.yml'
+  schedule:
+    - cron: '17 3 * * 1'                  # weekly: picks up new model versions, keeps the cache from expiring (7 days unused)
+  workflow_dispatch:
+
+env:
+  LT_TEST_LANGS: en,es                    # must match the languages the tests load (conftest.py, test_init.py)
+
+jobs:
+  warm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install LibreTranslate
+        run: pip install .
+
+      - name: Download models
+        run: python scripts/install_models.py --load_only_lang_codes "$LT_TEST_LANGS"
+
+      - name: Make models readable by the container user (uid 1032)
+        run: chmod -R a+rX ~/.local/share/argos-translate ~/.cache/minisbd 2>/dev/null || true
+
+      - name: Show what is cached
+        run: du -sh ~/.local/share/argos-translate ~/.cache/minisbd 2>/dev/null || true
+
+      # run_id makes every save unique; consumers restore the newest one by prefix.
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.local/share/argos-translate
+            ~/.cache/minisbd
+          key: lt-models-${{ env.LT_TEST_LANGS }}-${{ hashFiles('pyproject.toml') }}-${{ github.run_id }}
