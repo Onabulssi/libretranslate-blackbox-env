@@ -259,7 +259,7 @@ Phases 2 and 3 only depend on Phase 1, so two people can build them at the same 
 | Redaction | Key values, `"api_key": "…"` fields and `api_key=` query values all come out as `<redacted>`; `repr(Settings)` contains no key |
 
 **Observations from Phase 0**
-- *Operator side:* the local `libretranslate:en-fr` image can't use its own entrypoint (CRLF line endings in `scripts/entrypoint.sh`), so the instances run without gunicorn. Rebuilding the image from a checkout with LF endings would let the environment match how the official image runs.
+- *Operator side:* the local `libretranslate:en-fr` image can't use its own entrypoint (CRLF line endings in `scripts/entrypoint.sh`), so by default the instances run without gunicorn. *Update 2026-12-14:* `environment/docker-compose.gunicorn.yml` runs the image's own entrypoint with the carriage returns stripped: gunicorn, 4 workers per instance. CI uses it, so CI now matches how the official image runs.
 - *API:* every response carries `Access-Control-Allow-Origin: *` together with `Access-Control-Allow-Credentials: true`. Browsers reject this pair for credentialed requests. It's recorded as code-review note H15 and will be an *observe* case in Phase 1.
 
 **Phase 0 test review (2026-12-14)**
@@ -331,6 +331,7 @@ Result: 17 of 17 mutants killed. Not testable with this environment: TLS below 1
 | F16 inconsistent errors | `F16_routing_errors_use_the_json_error_format` ×2, `F16_missing_api_key_is_a_401` | JSON 404/405; 401 for a missing key | G | xfail ×3 |
 | F17 invalid CORS | `F17_wildcard_origin_is_not_combined_with_credentials`, `F17_preflight_allows_an_api_key_header` | No `*` + credentials; `X-API-Key` allowed | G | xfail ×2 |
 | F18 non-JSON body ignored | `F18_unsupported_content_type_gets_a_415` | 415 | G | xfail |
+| **F19 (new)** links are `http://` under gunicorn | `F7_download_link_ignores_a_client_sent_host` | Download link on the published `https://` host | P | Found 2026-12-14 when CI switched to gunicorn: `LT_SSL` no longer sets the link scheme; gunicorn only takes `https` from the proxy's `X-Forwarded-Proto` if it trusts the proxy. Fixed on the operator side with `FORWARDED_ALLOW_IPS` in `docker-compose.gunicorn.yml`; the test now passes in both modes |
 
 Default run: **9 passed, 16 xfailed** in this file; `-m ratelimit` adds 3 xfailed (about 3 minutes: each waits for a fresh minute on the 5/min key).
 

@@ -14,6 +14,7 @@
 # scripts/entrypoint.sh has CRLF line endings and cannot run ("no such file or
 # directory"). So, like the original lt-en-fr container, we start the server directly
 # (waitress, one process, LT_THREADS threads) instead of through gunicorn.
+# docker-compose.gunicorn.yml switches to gunicorn with 4 workers (what CI runs).
 # Rate-limit and flood counters still live in Redis, which is what a multi-worker
 # production deployment needs and keeps counts deterministic across restarts.
 
