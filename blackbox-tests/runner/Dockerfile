@@ -1,5 +1,5 @@
 # Test runner image: the suite and its dependencies, nothing about the server.
-# Build context is the repository root:  docker build -f runner/Dockerfile .
+# Build context is the suite folder (blackbox-tests/):  docker build -f runner/Dockerfile .
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

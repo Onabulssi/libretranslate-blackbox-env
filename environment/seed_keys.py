@@ -9,7 +9,7 @@ never leave stale keys behind. Key values are written only to handoff.env (git-i
 and never printed.
 
 Usage:
-    python env/seed_keys.py
+    python environment/seed_keys.py
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def count_keys() -> int:
 
 def main() -> None:
     if not CA_PATH.is_file():
-        fail("CA bundle missing; run env/wait_healthy.py first")
+        fail("CA bundle missing; run environment/wait_healthy.py first")
 
     old = read_handoff()
     removed = 0

@@ -8,7 +8,7 @@
   Reports are written to .\reports. Extra arguments go to pytest.
 
 .EXAMPLE
-  .\runner\run.ps1 -Handoff ..\handoff
+  .\runner\run.ps1 -Handoff ..\environment\handoff
 .EXAMPLE
   .\runner\run.ps1 -Handoff C:\handoffs\staging -Network bridge -Target staging -- -m auth
 
