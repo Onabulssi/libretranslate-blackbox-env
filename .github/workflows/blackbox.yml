@@ -21,12 +21,29 @@ on:
       pytest_args:
         description: Extra pytest arguments (e.g. -m ratelimit)
         default: ""
+  # Lets other workflows run this job with their own pytest arguments
+  # (nightly-ratelimit.yml runs the rate-limit tests this way).
+  workflow_call:
+    inputs:
+      base_image:
+        description: Published LibreTranslate image to build from (empty = this workflow's default)
+        type: string
+        default: ""
+      pytest_args:
+        type: string
+        default: ""
+      report_name:
+        description: Name of the uploaded test report artifact
+        type: string
+        default: blackbox-report
 
 permissions:
   contents: read
 
 concurrency:
-  group: blackbox-${{ github.ref }}
+  # When this workflow is called, github.workflow is the caller's name, so a nightly run
+  # doesn't cancel (or get cancelled by) a push run on the same branch.
+  group: blackbox-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -102,7 +119,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: blackbox-report
+          name: ${{ inputs.report_name || 'blackbox-report' }}
           path: blackbox-tests/reports/
           if-no-files-found: ignore
 

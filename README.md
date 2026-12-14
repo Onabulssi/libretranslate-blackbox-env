@@ -20,6 +20,8 @@ environment, runs the suite and uploads the JUnit report on every push to `main`
 pull requests.
 [`.github/workflows/random-order.yml`](.github/workflows/random-order.yml), started by hand,
 runs the suite n times in random order and saves one report for all the runs.
+[`.github/workflows/nightly-ratelimit.yml`](.github/workflows/nightly-ratelimit.yml)
+runs the opt-in rate-limit tests (`-m ratelimit`) the same way every night.
 
 ## Quick start
 

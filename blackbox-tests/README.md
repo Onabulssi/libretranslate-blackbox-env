@@ -41,6 +41,9 @@ Opt-in groups (they deliberately trip limits; only with the operator's agreement
 .\runner\run.ps1 -Handoff ..\environment\handoff -- -m ratelimit
 ```
 
+CI runs `-m ratelimit` every night against a fresh environment
+([`nightly-ratelimit.yml`](../.github/workflows/nightly-ratelimit.yml)).
+
 To find tests that depend on running in a certain order, run the suite several times, each
 in a different random order: start **Random-order repeat**
 ([`random-order.yml`](../.github/workflows/random-order.yml)) from the Actions tab and choose
