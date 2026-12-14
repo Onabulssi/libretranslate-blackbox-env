@@ -17,7 +17,7 @@ on:
     inputs:
       base_image:
         description: Published LibreTranslate image to build the test image from
-        default: libretranslate/libretranslate:latest
+        default: libretranslate/libretranslate:v1.11.0@sha256:0fc2e45e252c94adb64046e8f21a6635f860bdeceeff1a15283434a7b7f98c30
       pytest_args:
         description: Extra pytest arguments (e.g. -m ratelimit)
         default: ""
@@ -36,7 +36,10 @@ jobs:
     env:
       # The services sit on an internal network with no route out, so they can't fetch
       # models at start-up: build an image with the en/fr models already installed.
-      BASE_IMAGE: ${{ inputs.base_image || 'libretranslate/libretranslate:latest' }}
+      # Pinned to a release by digest, so a new upstream push can't change a run's results.
+      # Keep the version here, in the base_image default above, and in
+      # environment/image/en-fr.Dockerfile the same. To move up, change all three in one PR.
+      BASE_IMAGE: ${{ inputs.base_image || 'libretranslate/libretranslate:v1.11.0@sha256:0fc2e45e252c94adb64046e8f21a6635f860bdeceeff1a15283434a7b7f98c30' }}
       LT_IMAGE: libretranslate:en-fr
       # gunicorn with 4 workers per instance, as the published image runs in production
       COMPOSE: docker compose -f environment/docker-compose.yml -f environment/docker-compose.gunicorn.yml

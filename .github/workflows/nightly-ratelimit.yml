@@ -1,0 +1,29 @@
+# Nightly run of the rate-limit tests (pytest -m ratelimit).
+#
+# These tests are opt-in (pytest.ini leaves them out by default): they trip limits on purpose
+# and wait out one-minute windows, so they are too slow for every push and pull request.
+# This workflow runs them once a night against a fresh copy of the test environment, using
+# the same job as blackbox.yml.
+#
+# GitHub runs scheduled workflows only from the default branch (main).
+name: Nightly rate-limit tests
+
+on:
+  schedule:
+    - cron: "17 3 * * *"  # 03:17 UTC every day (off the hour, when GitHub is less busy)
+  workflow_dispatch:
+    inputs:
+      base_image:
+        description: Published LibreTranslate image to build the test image from
+        default: libretranslate/libretranslate:latest
+
+permissions:
+  contents: read
+
+jobs:
+  ratelimit:
+    uses: ./.github/workflows/blackbox.yml
+    with:
+      base_image: ${{ inputs.base_image || 'libretranslate/libretranslate:latest' }}
+      pytest_args: -m ratelimit
+      report_name: ratelimit-report
