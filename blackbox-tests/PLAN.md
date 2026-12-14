@@ -1,6 +1,10 @@
 # Black-box HTTPS API test suite: plan
 
-**Status:** Phase 0 built and passing. 22/22 transport checks pass from this machine and from a runner container that can reach only the HTTPS proxy (see the Phase 0 results at the end of Phase 0). Phases 1–5 are still plans. Each phase can be built, reviewed and run on its own.
+**Status (2026-12-15):**
+- **Phase 0** built and passing: 23 transport tests (`tests/test_00_transport.py`).
+- **Findings F1–F18** automated (`tests/test_05_findings.py`, see [Findings as tests](#findings-as-tests-teststest_05_findingspy)). Default run on the pinned `v1.11.0` image under gunicorn: 32 passed, 16 xfailed (known defects), 3 deselected (`ratelimit`).
+- **Phase 5, CI part** built: three GitHub Actions workflows (see [Phase 5](#phase-5-reporting-ci--hand-off)). `findings.md`, the flood job and the hosted job are still plans.
+- **Phases 1–4** are still plans. Each phase can be built, reviewed and run on its own.
 **Goal:** A separate test suite that checks a **running** LibreTranslate service **over HTTPS**, using only its public HTTP API and its published description. It covers the gaps that matter to enterprise users: rate limits, API-key enforcement and payload boundary validation. The tests check **status codes, headers and JSON response schemas**. They never check exact translated text.
 
 ---
@@ -34,7 +38,7 @@ There are two sides, kept in two places. The suite only ever sees the right-hand
 ### 2a. Operator side: local test environment
 
 Documented in `environment/README.md`. In short:
-- **Docker Compose project `lt-blackbox`**: three LibreTranslate instances from the local `libretranslate:en-fr` image (`lt-open` without keys, `lt-keys` with keys required, `lt-flood` on request). Plus Redis for shared rate-limit counters, and Caddy for TLS with its own local CA.
+- **Docker Compose project `lt-blackbox`**: three LibreTranslate instances from the local `libretranslate:en-fr` image (`lt-open` without keys, `lt-keys` with keys required, `lt-flood` on request). Plus Redis for shared rate-limit counters, and Caddy for TLS with its own local CA. Each instance runs as one process by default; with `docker-compose.gunicorn.yml` (what CI runs) each runs gunicorn with 4 workers.
 - **Network isolation.** LibreTranslate and Redis are on an internal network with no published ports. Caddy is the only service on the external `lt-edge` network, and the only one publishing ports (on 127.0.0.1). It answers on `localhost:8443/8444/8445` from this machine and on `open/keys/flood.lt.test` from `lt-edge`.
 - **Provisioning.** `wait_healthy.py` copies the CA to `handoff/root.crt`; `seed_keys.py` creates the three test keys and writes `handoff/handoff.env`. Both scripts are the operator's, not the suite's.
 - **Published service description.** URLs, TLS, languages, limits and key quotas, as a table in the README. This is what the tester's target file is written from.
@@ -64,7 +68,7 @@ Write `targets/<name>.toml` from that environment's documentation. Get the keys 
 
 ### Test dependencies (`requirements.txt`)
 
-`pytest`, `requests`, `jsonschema`, `python-dotenv`, `pytest-timeout`, `pytest-rerunfailures` (startup flakiness only), `pytest-html`. Pinned.
+`pytest`, `requests`, `jsonschema`, `python-dotenv`, `pytest-timeout`, `pytest-rerunfailures` (startup flakiness only), `pytest-html`, `pytest-random-order` (off unless its options are given; used by the random-order CI workflow). Pinned.
 
 ### Configuration (target file + env file + environment variables)
 
@@ -88,7 +92,12 @@ Settings are loaded in that order; later sources win. Empty variables count as u
 
 ### Steps to run (verified on this machine)
 
-Operator side, in `environment/`:
+Operator side. Build the image once (or after the base image changes), from the repository root:
+```powershell
+docker build -f environment/image/en-fr.Dockerfile -t libretranslate:en-fr environment/image
+```
+
+Then in `environment/` (add `-f docker-compose.yml -f docker-compose.gunicorn.yml` to run gunicorn as CI does):
 ```powershell
 docker compose up -d
 ```
@@ -138,8 +147,11 @@ A case whose expected value can only be justified by the source code is written 
 ```
 libretranslate-blackbox-env/            ← the repository
   environment/                ← operator side (see environment/README.md)
-    docker-compose.yml  Caddyfile  wait_healthy.py  seed_keys.py  _compose.py  image/  README.md
+    docker-compose.yml  docker-compose.gunicorn.yml  Caddyfile  README.md
+    wait_healthy.py  seed_keys.py  _compose.py
+    image/en-fr.Dockerfile    ← LibreTranslate v1.11.0 (pinned by digest) + en/fr models
     handoff/                  ← root.crt + handoff.env (git-ignored)
+  .github/workflows/          ← blackbox.yml, nightly-ratelimit.yml, random-order.yml (Phase 5)
   blackbox-tests/             ← tester side: this folder
     PLAN.md                   ← this file
     README.md                 ← how to run (short; links here)
@@ -154,6 +166,8 @@ libretranslate-blackbox-env/            ← the repository
       config.py  client.py  capabilities.py  assertions.py  redact.py   (report.py in Phase 5)
     runner/
       Dockerfile  run.ps1  run.sh
+      summarize_runs.py       ← one report for repeated random-order runs (CI)
+    execution-logs/           ← write-ups of notable runs
     reports/                  ← junit.xml, report.html, findings.md (git-ignored)
     tests/
       conftest.py             ← settings, spec, clients, reported capabilities, key fixtures
@@ -209,6 +223,8 @@ Phases 2 and 3 only depend on Phase 1, so two people can build them at the same 
 | File | Contents |
 |---|---|
 | `docker-compose.yml` | `lt-open`, `lt-keys`, `redis`, `caddy`, plus `lt-flood` under `profiles: [flood]`. The LibreTranslate services share one YAML anchor (image, entrypoint override, healthcheck) and differ only in environment. Networks: `backend` (internal) and `lt-edge` (external, Caddy only, with `*.lt.test` aliases) |
+| `docker-compose.gunicorn.yml` | *(added 2026-12-14)* Optional override: the image's own entrypoint, gunicorn with 4 workers per instance, `FORWARDED_ALLOW_IPS` so download links keep `https://`. CI always uses it |
+| `image/en-fr.Dockerfile` | The published image (pinned to `v1.11.0` by digest since 2026-12-15) with the en/fr models installed at build time, because the internal network can't download them |
 | `Caddyfile` | Local CA, no trust-store install, no HTTP redirects. Each instance answers on `localhost:<port>` and `<name>.lt.test:<port>`. No `trusted_proxies`, so client-sent `X-Forwarded-For` is replaced |
 | `wait_healthy.py` | Copies the CA to `handoff/root.crt`, then waits for `/health` over HTTPS on each instance (default 900 s; `--flood` adds `lt-flood`). On timeout, prints the last 100 log lines |
 | `seed_keys.py` | Removes the keys named in the previous handoff, adds 3 new UUID keys with `ltmanage`, writes `handoff/handoff.env`, checks the database holds exactly 3. Never prints key values |
@@ -680,7 +696,17 @@ Result: 14 of 14 killed. Not covered by a mutant, because the proxy can't imitat
 | CI workflow | `.github/workflows/blackbox.yml`, or the same steps in the internal pipeline. Jobs below |
 | `README.md` | Under one page: what it is, the §3 steps, how to point it at a hosted environment, and how to read `findings.md`. Links to this PLAN.md for design |
 
-**CI jobs**
+**Built so far (2026-12-15).** Three GitHub Actions workflows in `.github/workflows/`. Each builds `libretranslate:en-fr` from the pinned base image, starts the environment in gunicorn mode (4 workers per instance), seeds keys for that run only (masked in the log), runs the suite through `runner/run.sh` on `lt-edge`, uploads `reports/`, prints the service logs on failure and always runs `down -v`.
+
+| Workflow | Trigger | What it runs | Report artifact |
+|---|---|---|---|
+| `blackbox.yml` | Push to `main`, every pull request, by hand (inputs: `base_image`, `pytest_args`), and called by other workflows | Default markers. Also checks that `lt-open` and `lt-keys` each run 4 gunicorn workers | `blackbox-report` (JUnit) |
+| `nightly-ratelimit.yml` | Every night at 03:17 UTC (from `main` only), and by hand | Calls `blackbox.yml` with `-m ratelimit` | `ratelimit-report` |
+| `random-order.yml` | By hand (inputs: `runs` 1–20, `bucket`, `base_image`, `pytest_args`) | The suite `runs` times, each in a new random order with its own seed. Redis is flushed between runs. `summarize_runs.py` writes `summary.md` / `summary.json` and the job summary, and lists every test that both passed and failed | `random-order-report` (summary + JUnit and HTML per run) |
+
+Not built yet: `findings.md`, the `flood` and `slow` groups in the nightly job, and the hosted job. The planned jobs:
+
+**CI jobs (plan)**
 
 | Job | Trigger | Steps | Budget |
 |---|---|---|---|
@@ -688,7 +714,7 @@ Result: 14 of 14 killed. Not covered by a mutant, because the proxy can't imitat
 | `blackbox-nightly` | Schedule | As above, plus `-m "ratelimit or slow"`, then `--profile flood up` and `-m flood` with `LT_ALLOW_DESTRUCTIVE=true` | < 60 min |
 | `blackbox-hosted` | Manual, with a target-name input | No operator stage. The handoff (keys, CA) comes from CI secrets, `LT_TARGET` from the input. Default markers only, unless an input explicitly enables `ratelimit` | < 10 min |
 
-- **Model cache.** The `lt-models` volume is replaced by a bind mount (`./.cache/lt-models`) in CI, so `actions/cache` can save and restore it. The cache key is the image digest plus `LT_LOAD_ONLY`.
+- **Model cache.** *Superseded:* the models are installed into the image at build time (`environment/image/en-fr.Dockerfile`), because the services' internal network can't download them. CI builds that image on every run. Caching its layers is still open if the build gets slow.
 - **Secrets.** Keys are generated fresh for each local or CI run and never stored. For the hosted job they come from CI secrets and are masked in the logs.
 
 **Exit criteria.**
@@ -701,7 +727,7 @@ Result: 14 of 14 killed. Not covered by a mutant, because the proxy can't imitat
 
 | Risk | Mitigation |
 |---|---|
-| Model download makes first start slow (and can fail offline) | `LT_LOAD_ONLY=en,es,fr`, persistent `libretranslate_models` volume, generous health-wait timeout (15 min) |
+| Model download makes first start slow (and can fail offline) | Models (en, fr only) installed into the `libretranslate:en-fr` image at build time, so start-up downloads nothing; `LT_LOAD_ONLY=en,fr`; generous health-wait timeout (`wait_healthy.py`: 15 min by default, 5 min in CI) |
 | Moving-window limits make tests depend on order | Rate-limit tests wait for the window to clear at the start, run serially (no `pytest-xdist` for that marker), and use dedicated keys |
 | A response cache in front of the limit checks could let a cached over-limit text through (see code-review notes) | Ask the operator to publish whether caching is on. If it is, add one P-tagged test: an over-limit text is rejected even after the same text was translated before |
 | Error messages are localised | Assert only the envelope schema; pin `Accept-Language: en` for readable logs |
@@ -754,10 +780,10 @@ Stop the damage before looking for the cause. Find where the errors cluster: **r
 
 | CI | Production |
 |---|---|
-| One replica, one worker | Many pods, many workers, autoscaling |
+| One replica per instance, 4 gunicorn workers | Many pods, many workers, autoscaling |
 | No real load, no concurrency | Bursts and concurrent requests (see **H11**: concurrent requests may slip past the rate limit) |
 | Fresh Redis, always up | Shared Redis with latency, failovers and connection limits |
-| Workers never recycle | Workers restart every 250 requests and reload models |
+| Few requests per run, so workers rarely if ever recycle | Workers restart every 250 requests and reload models |
 | Inputs the suite chose | Whatever clients send, including the shapes in step 4 |
 | No load balancer timeouts in the path | Proxy and load balancer timeouts shorter than gunicorn's |
 
