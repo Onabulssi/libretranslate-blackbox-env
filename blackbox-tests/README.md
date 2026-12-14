@@ -41,6 +41,17 @@ Opt-in groups (they deliberately trip limits; only with the operator's agreement
 .\runner\run.ps1 -Handoff ..\environment\handoff -- -m ratelimit
 ```
 
+To find tests that depend on running in a certain order, run the suite several times, each
+in a different random order: start **Random-order repeat**
+([`random-order.yml`](../.github/workflows/random-order.yml)) from the Actions tab and choose
+how many runs. Its `random-order-report` artifact holds `summary.md` (each run's seed and
+counts, and every test that failed in some runs and passed in others) plus each run's JUnit
+and HTML report. Replay a run's order locally with its seed:
+
+```powershell
+.\.venv\Scripts\python -m pytest --random-order-bucket=global --random-order-seed=<seed>
+```
+
 ## Run against another environment
 
 1. Copy `targets/example-hosted.toml` to `targets/<name>.toml` and fill it in from that
@@ -57,5 +68,5 @@ Opt-in groups (they deliberately trip limits; only with the operator's agreement
 | `tests/` | Test modules: `test_00_transport.py` (Phase 0), `test_05_findings.py` (findings F1–F18 from the live validation; known defects are strict `xfail`) |
 | `lt_client/` | Config loading, HTTP client (no retries), assertions, key redaction |
 | `schemas/` | JSON Schemas for response shapes |
-| `runner/` | Container image and run scripts |
+| `runner/` | Container image, run scripts, and `summarize_runs.py` (report for repeated random-order runs) |
 | `docs/code-review-notes.md` | Hypotheses from reading the source: used to pick inputs, never as expected results |
