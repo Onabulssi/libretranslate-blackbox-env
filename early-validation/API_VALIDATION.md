@@ -4,6 +4,8 @@
 **Code under test:** `main` at `343d953`, built locally into the image `libretranslate-local:test`
 **Purpose:** check how the API actually behaves (endpoints, auth, rate limiting, status codes) before designing the internal multi-tenant translation gateway.
 
+**Automated:** the findings below are checked on every run by [`blackbox-tests/tests/test_05_findings.py`](../blackbox-tests/tests/test_05_findings.py); the map of finding → test is in [PLAN.md](../blackbox-tests/PLAN.md#findings-as-tests-teststest_05_findingspy).
+
 Every result below comes from a real `curl` against a running container. The full output of each run is in [results/](results/). The scripts are in [scripts/](scripts/) and can be re-run (see [How to reproduce](#how-to-reproduce)).
 
 ---
