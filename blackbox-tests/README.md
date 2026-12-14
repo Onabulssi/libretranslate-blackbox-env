@@ -41,6 +41,9 @@ Opt-in groups (they deliberately trip limits; only with the operator's agreement
 .\runner\run.ps1 -Handoff ..\environment\handoff -- -m ratelimit
 ```
 
+CI runs `-m ratelimit` every night against a fresh environment
+([`nightly-ratelimit.yml`](../.github/workflows/nightly-ratelimit.yml)).
+
 ## Run against another environment
 
 1. Copy `targets/example-hosted.toml` to `targets/<name>.toml` and fill it in from that

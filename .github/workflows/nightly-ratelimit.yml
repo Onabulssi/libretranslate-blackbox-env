@@ -2,8 +2,8 @@
 #
 # These tests are opt-in (pytest.ini leaves them out by default): they trip limits on purpose
 # and wait out one-minute windows, so they are too slow for every push and pull request.
-# This workflow runs them once a night against a fresh copy of the test environment, using
-# the same job as blackbox.yml.
+# This workflow runs them once a night against a fresh copy of the test environment, with
+# the same job as blackbox.yml, which also sets the default LibreTranslate image.
 #
 # GitHub runs scheduled workflows only from the default branch (main).
 name: Nightly rate-limit tests
@@ -14,8 +14,8 @@ on:
   workflow_dispatch:
     inputs:
       base_image:
-        description: Published LibreTranslate image to build the test image from
-        default: libretranslate/libretranslate:latest
+        description: Published LibreTranslate image to build from (empty = blackbox.yml's default)
+        default: ""
 
 permissions:
   contents: read
@@ -24,6 +24,6 @@ jobs:
   ratelimit:
     uses: ./.github/workflows/blackbox.yml
     with:
-      base_image: ${{ inputs.base_image || 'libretranslate/libretranslate:latest' }}
+      base_image: ${{ inputs.base_image }}
       pytest_args: -m ratelimit
       report_name: ratelimit-report
