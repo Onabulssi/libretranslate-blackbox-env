@@ -54,7 +54,7 @@ Opt-in groups (they deliberately trip limits; only with the operator's agreement
 | Path | Purpose |
 |---|---|
 | `targets/` | Published description per deployment |
-| `tests/` | Test modules (`test_00_transport.py` = Phase 0) |
+| `tests/` | Test modules: `test_00_transport.py` (Phase 0), `test_05_findings.py` (findings F1–F18 from the live validation; known defects are strict `xfail`) |
 | `lt_client/` | Config loading, HTTP client (no retries), assertions, key redaction |
 | `schemas/` | JSON Schemas for response shapes |
 | `runner/` | Container image and run scripts |

@@ -158,6 +158,7 @@ libretranslate-blackbox-env/            ← the repository
     tests/
       conftest.py             ← settings, spec, clients, reported capabilities, key fixtures
       test_00_transport.py    ← Phase 0
+      test_05_findings.py     ← findings F1–F18 from the live validation (see "Findings as tests")
       (Phase 1–4 add test_10_contract.py … test_50_flood.py and cases/payload_cases.py)
 
 ```
@@ -295,6 +296,71 @@ The tests were rewritten to read plainly: one docstring per test saying what it 
 Result: 17 of 17 mutants killed. Not testable with this environment: TLS below 1.2 (Caddy can't be configured to offer it) and a 200 for plain HTTP on the HTTPS port (Caddy always answers 400). T0-05 legacy and T0-04 stay as guards for other proxies.
 
 *Timing risk found.* From this machine a run takes ~17 s against ~0.2 s in the container. `localhost` resolves to `::1` first, the proxy only listens on `127.0.0.1`, so each new connection waits ~2 s before falling back to IPv4. Tests pass, but an `LT_TIMEOUT` under ~3 s would make host runs fail at random. Publishing the ports on `[::1]` too, or using `127.0.0.1` with a matching certificate name, would remove the delay.
+
+---
+
+### Findings as tests (`tests/test_05_findings.py`)
+
+**Objective.** Keep every finding from the live API validation ([`early-validation/API_VALIDATION.md`](../early-validation/API_VALIDATION.md), F1–F18) under automated watch, through the public API only.
+
+**How the results read.**
+- *passed*: the requirement holds on this environment.
+- *xfailed*: a known defect, still reproducing. Each such test carries `known_defect("F<n>", "<what happens>")`, a strict `xfail`.
+- *XPASS*: the defect stopped reproducing. Strict mode turns it into a failure, so someone removes the marker and updates the finding.
+- Expected results are gateway requirements (**G**) or the published description (**P**), never the code. Findings that need a decision say so.
+
+**Map** (checked 2026-12-14 against `libretranslate:en-fr` built from the published image)
+
+| Finding | Test(s) | Expected | Source | On this environment |
+|---|---|---|---|---|
+| F1 batch cost not counted | `F1_batches_count_against_the_key_quota` (`ratelimit`) | A 5/min key gets ≤ 5 texts per minute | G | xfail: 31 texts accepted |
+| F2 cache skips the key's char limit | `F2_cached_text_still_obeys_the_key_char_limit` | Cached text over 50 chars still 400 for the char50 key | P | **passes**: not reproduced on this image (guard) |
+| F3 rate limits per worker | – | – | – | Not testable here: one process, Redis storage |
+| F4 anonymous access with keys on | `F4_keyless_request_is_refused_…`, `F4_…_from_the_allowed_origin_is_served` | Keyless refused; allowed Origin served | P | passes (the environment requires keys) |
+| F5 flood ban blocks valid keys | – | – | – | Not testable here: the flood instance has no keys |
+| F6 key service down = invalid key | – | – | – | Not testable here: no remote key service |
+| F7 downloads unauthenticated, URL from `Host` | `F7_translated_file_cannot_be_downloaded_without_a_key`, `F7_download_link_ignores_a_client_sent_host` | 401/403 without a key; link on the published host | G | xfail (download works without a key); host part passes (the proxy overwrites `X-Forwarded-Host`) |
+| F8 key only in body or query | `F8_api_key_is_accepted_in_a_header` ×2, `F8_api_key_in_the_url_is_refused` | Header accepted; URL key refused | G | xfail ×3 |
+| F9 keys in metrics labels | `F9_metrics_do_not_expose_api_keys` ×2 | No key in `/metrics` | G | passes (metrics off) |
+| F10 bad types → 500 | `F10_wrong_json_types_get_a_400` ×4, `F10_downloading_a_missing_file_gets_a_404` | 400 / 404 with the error envelope | G | xfail ×5 |
+| F11 no rate-limit headers | `F11_rate_limited_response_says_when_to_retry` (`ratelimit`) | 429 with `Retry-After` | G | xfail |
+| F12 failed requests use quota | `F12_failed_requests_do_not_use_up_quota` (`ratelimit`) | Failures don't count | **Open decision** | xfail. If counting failures is wanted, delete this test |
+| F13 char limit per text | `F13_char_limit_applies_to_each_text_…`, `F13_one_text_at_the_char_limit_is_accepted`, `F13_one_text_over_the_char_limit_is_refused` | Per text, as published: N accepted, N+1 refused | P | passes |
+| F14 no body size limit | `F14_oversized_request_body_is_refused` | 2 MB body → 413 | G | xfail |
+| F15 key changes take 30 s | – | – | – | Not testable black-box: needs `ltmanage` on the operator side |
+| F16 inconsistent errors | `F16_routing_errors_use_the_json_error_format` ×2, `F16_missing_api_key_is_a_401` | JSON 404/405; 401 for a missing key | G | xfail ×3 |
+| F17 invalid CORS | `F17_wildcard_origin_is_not_combined_with_credentials`, `F17_preflight_allows_an_api_key_header` | No `*` + credentials; `X-API-Key` allowed | G | xfail ×2 |
+| F18 non-JSON body ignored | `F18_unsupported_content_type_gets_a_415` | 415 | G | xfail |
+
+Default run: **9 passed, 16 xfailed** in this file; `-m ratelimit` adds 3 xfailed (about 3 minutes: each waits for a fresh minute on the 5/min key).
+
+**Keyless budget.** Every keyless request from the runner shares the keys instance's published budget (10 per minute per IP), across runs. Five tests send keyless requests, so the third run inside one minute used to fail both F4 tests with 429. `send_without_key()` now waits for a fresh minute when it sees a 429 and sends once more. A quick re-run can take a minute longer; it no longer fails.
+
+*Flakiness.* 20 back-to-back runs in the runner container (which spends the keyless budget faster than anything else) and 6 runs on this machine in shuffled order: every run 32 passed, 16 xfailed. `-m ratelimit` 3 times: 3 xfailed each time. Every xfail was also run with `--runxfail` to check it fails at the intended assertion (a wrong status, HTML instead of JSON, a missing header), not because of a broken test.
+
+*Mutation check.* Three kinds of mutant, each killed when at least one test fails:
+- **Server faults** (proxy config loaded with `caddy reload`): a passing guard must fail.
+- **"Fix" mutants**: the proxy imitates a fixed defect. The strict xfail must turn into a failure, so a fix is never missed.
+- **Spec mutants**: a target file whose published limit disagrees with the server, both ways.
+
+| Mutant | Killed by |
+|---|---|
+| S1 keys instance routed to the open instance (keys not enforced) | F2, F4 refused, F8 header ×2 (strict xfail) |
+| S2 keys instance refuses every translation | F2, F4 allowed Origin, F8 URL key |
+| S3 download links built from a client-controlled host | F7 host |
+| S4 `/metrics` leaks an API key | F9 (keys) |
+| X1 F7 fixed: downloads need a key | F7 download |
+| X2 F8 fixed: a key in the URL is refused | F8 URL key |
+| X3 F10 fixed: a missing file is a 404 | F10 missing file |
+| X4 F14 fixed: bodies over 1 MB are refused | F14 |
+| X5 F16 fixed: unknown paths get a JSON 404 | F16 404 |
+| X6 F17 fixed: no `Allow-Credentials` with the wildcard origin | F17 credentials |
+| X7 F17 fixed: the preflight allows `X-API-Key` | F17 preflight |
+| X8 F18 fixed: `text/plain` bodies get a 415 | F18 |
+| P1 published char limit lower than the server's (400 vs 500) | F13 over the limit |
+| P2 published char limit higher than the server's (600 vs 500) | F13 at the limit (**would survive** without that test, which was added for this) |
+
+Result: 14 of 14 killed. Not covered by a mutant, because the proxy can't imitate the fix: F10's wrong-type cases, F16 405 and 401, F8 header keys, and the rate-limit tests F1, F11, F12 (each was checked with `--runxfail` instead).
 
 ---
 
